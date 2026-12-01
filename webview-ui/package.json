@@ -22,7 +22,7 @@
     "@rollup/plugin-typescript": "^12.3.0",
     "@tsconfig/svelte": "5.0.9",
     "@types/vscode-webview": "^1.57.5",
-    "@typescript-eslint/parser": "^8.72.1",
+    "@typescript-eslint/parser": "^8.74.0",
     "alias-hq": "^6.2.4",
     "bootstrap": "^5.3.9",
     "eslint": "^10.14.0",
