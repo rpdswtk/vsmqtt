@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "Europe/Amsterdam"
     labels:
       - "dependencies"
       - "app"
@@ -11,7 +14,7 @@ updates:
     directory: "/webview-ui"
     schedule:
       interval: "weekly"
-      day: "monday"
+      day: "sunday"
       time: "09:00"
       timezone: "Europe/Amsterdam"
     labels:
