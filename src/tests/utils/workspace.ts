@@ -14,6 +14,7 @@ import {
 import { BROKER_PROFILE } from "./constants.js"
 import { log } from "./logging.js"
 import sleep from "./sleep.js"
+import { waitFor } from "./waitFor.js"
 
 const TEST_PROJECT_FOLDER_PREFIX = "testProject"
 
@@ -38,12 +39,14 @@ export const initWorkspace = async (dirname: string): Promise<string> => {
 
 export const createSettingsWithProfile = async (
   projectPath: string,
-  propertyOverrides = {}
+  propertyOverrides = {},
+  settingsOverrides: Record<string, unknown> = {}
 ): Promise<void> => {
   log("Creating settings.json")
 
   const settings = {
     "vsmqtt.brokerProfiles": [{ ...BROKER_PROFILE, ...propertyOverrides }],
+    ...settingsOverrides,
   }
 
   await new Workbench().executeCommand("Create: New File...")
@@ -52,7 +55,16 @@ export const createSettingsWithProfile = async (
 
   const editor = await new EditorView()
 
-  const textEditor = (await editor.openEditor("Untitled-1")) as TextEditor
+  const textEditor = await waitFor(
+    async () => {
+      try {
+        return (await editor.openEditor("Untitled-1")) as TextEditor
+      } catch (error) {
+        return undefined
+      }
+    },
+    { timeoutMs: 10000, message: "Untitled settings editor did not open" }
+  )
 
   await textEditor.setText(JSON.stringify(settings))
 
@@ -88,7 +100,6 @@ export const openWorkSpace = async (projectPath: string): Promise<void> => {
   await VSBrowser.instance.waitForWorkbench()
   await sleep(1500)
 
-  // Dismiss any lingering quickinput overlay from the previous test
   try {
     await VSBrowser.instance.driver.actions().sendKeys(Key.ESCAPE).perform()
     await sleep(300)
