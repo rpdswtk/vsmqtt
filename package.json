@@ -307,7 +307,7 @@
     "@types/node": "^26.6.6",
     "@types/vscode": "^1.134.0",
     "@types/ws": "^8.18.2",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.70.0",
     "aedes": "^1.1.2",
     "alias-hq": "^6.2.4",
