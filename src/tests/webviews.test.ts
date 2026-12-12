@@ -211,13 +211,11 @@ describe("Webviews", function () {
       await topicInput.sendKeys(TOPIC)
       await payloadInput.sendKeys("subscribed")
       await publishButton.click()
-      await waitFor(async () => {
+      const subscribedMessageCount = await waitFor(async () => {
         const items = await mqttView.findWebElements(By.css(".message-list .list-item"))
-        return items.length > 0 ? true : undefined
+        return items.length > 0 ? items.length : undefined
       })
-
-      const clearButton = await mqttView.findWebElement(By.css(".clear-button"))
-      await clearButton.click()
+      expect(subscribedMessageCount).to.equal(1)
 
       log("Unsubscribing from topic")
       const unsubscribeButton = await mqttView.findWebElement(
@@ -244,21 +242,24 @@ describe("Webviews", function () {
       await payloadInput.sendKeys("hello")
       await publishButton.click()
 
-      log("Verifying no messages received")
-      let emptyChecks = 0
-      await waitFor(async () => {
-        const messageListItems = await mqttView.findWebElements(By.css(".message-list .list-item"))
-        emptyChecks = messageListItems.length === 0 ? emptyChecks + 1 : 0
-        return emptyChecks >= 3 ? true : undefined
-      })
+      log("Verifying no additional messages received")
+      const publishTime = Date.now()
+      let messageCountAfterUnsubscribe = 0
+      await waitFor(
+        async () => {
+          const messageListItems = await mqttView.findWebElements(By.css(".message-list .list-item"))
+          messageCountAfterUnsubscribe = messageListItems.length
+          return Date.now() - publishTime >= 1500 ? true : undefined
+        },
+        3000,
+        100
+      )
       const subscriptionElements = await mqttView.findWebElements(
         By.css("#subscription-list-section .list-item")
       )
 
-      const messageListItems = await mqttView.findWebElements(By.css(".message-list .list-item"))
-
       expect(subscriptionElements).to.length(0)
-      expect(messageListItems).to.length(0)
+      expect(messageCountAfterUnsubscribe).to.equal(subscribedMessageCount)
 
       await mqttView.switchBack()
     })
