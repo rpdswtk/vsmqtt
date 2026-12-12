@@ -1,0 +1,6 @@
+{
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "workbench.startupEditor": "none",
+  "security.workspace.trust.enabled": false
+}
