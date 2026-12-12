@@ -5,7 +5,13 @@ import { By, EditorView, InputBox, ModalDialog, VSBrowser, WebView, Workbench } 
 import { BROKER_PROFILE, WEBSOCKET_PORT } from "./utils/constants.js"
 import { log } from "./utils/logging.js"
 import { waitFor } from "./utils/waitFor.js"
-import { closeWorkSpace, createSettingsWithProfile, initWorkspace } from "./utils/workspace.js"
+import {
+  closeWorkSpace,
+  createSettingsWithProfile,
+  createUserSettingsWithProfile,
+  initWorkspace,
+  resetUserSettings,
+} from "./utils/workspace.js"
 
 describe("Commands", function () {
   let projectPath: string
@@ -20,11 +26,12 @@ describe("Commands", function () {
     if (retryInfo && retryInfo.currentRetry() > 0) {
       log(`Passed on retry ${retryInfo.currentRetry()}: ${retryInfo.title}`)
     }
+    await resetUserSettings()
     await closeWorkSpace(this.currentTest)
     log(`Finished test cleanup for: ${this.currentTest?.title || "unknown"}`)
   })
 
-  describe("Add broker profile", () => {
+  describe("Add broker profile", function () {
     this.retries(2)
 
     it("saves profile to settings.json", async function () {
@@ -82,7 +89,7 @@ describe("Commands", function () {
     })
   })
 
-  describe("Remove broker profile", () => {
+  describe("Remove broker profile", function () {
     this.retries(3)
 
     it("removes profile from settings.json", async function () {
@@ -102,12 +109,20 @@ describe("Commands", function () {
       await VSBrowser.instance.waitForWorkbench(60_000)
       await dialog.pushButton("Yes")
 
-      log("Opening editor")
-      const settingsFile = await new EditorView().openEditor("settings.json")
-
-      const settingsText = await settingsFile.getText()
-
-      const settings = JSON.parse(settingsText)
+      log("Verifying settings file")
+      const settings = await waitFor(async () => {
+        const settingsPath = path.join(projectPath, ".vscode/settings.json")
+        if (!fs.existsSync(settingsPath)) {
+          return undefined
+        }
+        const parsed = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as {
+          "vsmqtt.brokerProfiles": Array<{ name: string }>
+        }
+        const stillPresent = parsed["vsmqtt.brokerProfiles"].some(
+          (profile) => profile.name === BROKER_PROFILE.name
+        )
+        return stillPresent ? undefined : parsed
+      }, 10000)
 
       expect(
         settings["vsmqtt.brokerProfiles"].some(
@@ -117,12 +132,12 @@ describe("Commands", function () {
     })
   })
 
-  describe("Edit broker profile", () => {
+  describe("Edit broker profile", function () {
     this.retries(3)
 
     it("opens workspace settings.json", async function () {
       log("Editing broker profile")
-      await createSettingsWithProfile(projectPath)
+      await createSettingsWithProfile(projectPath, { name: "workspace_profile" })
 
       await new Workbench().executeCommand("Edit broker profile")
 
@@ -140,17 +155,14 @@ describe("Commands", function () {
 
       const settingsFile = await new EditorView().openEditor("settings.json")
       expect(await settingsFile.getTitle()).to.equal("settings.json")
-      expect(fs.existsSync(path.join(projectPath, ".vscode/settings.json"))).to.equal(true)
+      const settingsText = await settingsFile.getText()
+      const settings = JSON.parse(settingsText)
+      expect(settings["vsmqtt.brokerProfiles"][0].name).to.equal("workspace_profile")
     })
 
     it("opens user settings.json", async function () {
-      await createSettingsWithProfile(
-        projectPath,
-        {},
-        {
-          "vsmqtt.profileStorageTarget": "user",
-        }
-      )
+      await createSettingsWithProfile(projectPath, { name: "workspace_profile" })
+      await createUserSettingsWithProfile({ name: "user_profile" }, { "vsmqtt.profileStorageTarget": "user" })
 
       await new Workbench().executeCommand("Edit broker profile")
 
@@ -168,10 +180,14 @@ describe("Commands", function () {
 
       const settingsFile = await new EditorView().openEditor("settings.json")
       expect(await settingsFile.getTitle()).to.equal("settings.json")
+      const settingsText = await settingsFile.getText()
+      const settings = JSON.parse(settingsText)
+      expect(settings["vsmqtt.brokerProfiles"][0].name).to.equal("user_profile")
+      expect(settings["vsmqtt.profileStorageTarget"]).to.equal("user")
     })
   })
 
-  describe("Connect to mqtt broker", () => {
+  describe("Connect to mqtt broker", function () {
     this.retries(2)
 
     it("connects to broker", async function () {
