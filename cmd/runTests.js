@@ -15,7 +15,7 @@ async function runTests() {
   console.log(`Logging output to: ${logFile}`)
 
   return new Promise((_, __) => {
-    const patchPath = path.resolve(__dirname, "patchDriver.js")
+    // const patchPath = path.resolve(__dirname, "patchDriver.js")
 
     const cmd =
       "npx extest setup-and-run out/tests/*.js -m src/tests/.mocharc.js --storage test-resources --extensions_dir out/tests"
@@ -25,7 +25,7 @@ async function runTests() {
       stdio: ["inherit", "pipe", "pipe"],
       env: {
         ...process.env,
-        NODE_OPTIONS: `--require ${patchPath}`,
+        // NODE_OPTIONS: `--require ${patchPath}`,
       },
     })
 
