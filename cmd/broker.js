@@ -7,8 +7,19 @@ const WEBSOCKET_PORT = 8083
 const STATUS_PORT = 1884
 
 const subscriptionsByClient = new Map()
+const connectedClientIds = new Set()
 
 const trackSubscriptions = (aedes) => {
+  aedes.on("clientReady", (client) => {
+    if (client) connectedClientIds.add(client.id)
+  })
+
+  aedes.on("clientDisconnect", (client) => {
+    if (!client) return
+    connectedClientIds.delete(client.id)
+    subscriptionsByClient.delete(client.id)
+  })
+
   aedes.on("subscribe", (subscriptions, client) => {
     if (!client) return
     const topics = subscriptionsByClient.get(client.id) || new Set()
@@ -36,7 +47,7 @@ const startStatusServer = () => {
     const clientId = url.searchParams.get("clientId")
     const topics = clientId ? Array.from(subscriptionsByClient.get(clientId) || []) : []
     response.setHeader("content-type", "application/json")
-    response.end(JSON.stringify({ clientId, topics }))
+    response.end(JSON.stringify({ clientId, topics, connectedClientIds: Array.from(connectedClientIds) }))
   }).listen(STATUS_PORT)
 }
 

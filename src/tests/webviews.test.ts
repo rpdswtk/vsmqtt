@@ -1,5 +1,6 @@
 import { expect } from "chai"
 import { By, EditorView, InputBox, Key, WebView, Workbench } from "vscode-extension-tester"
+import { STATUS_PORT } from "./utils/constants.js"
 import { log } from "./utils/logging.js"
 import {
   findPayloadInput,
@@ -8,15 +9,14 @@ import {
   findSubscribeTopicInput,
 } from "./utils/page.js"
 import { waitFor } from "./utils/waitFor.js"
-import { closeWorkSpace, createSettingsWithProfile, initWorkspace, openWorkSpace } from "./utils/workspace.js"
+import { closeWorkSpace, createSettingsWithProfile, initWorkspace } from "./utils/workspace.js"
 
 describe("Webviews", function () {
   this.retries(2)
   let projectPath: string
 
-  const openview = async () => {
-    await createSettingsWithProfile(projectPath)
-    await openWorkSpace(projectPath)
+  const openview = async (propertyOverrides = {}) => {
+    await createSettingsWithProfile(projectPath, propertyOverrides)
 
     log("Connecting to mqtt broker")
     await new Workbench().executeCommand("Connect to mqtt broker")
@@ -189,7 +189,8 @@ describe("Webviews", function () {
     })
 
     it("Unsubscribe works", async function () {
-      const mqttView = await openview()
+      const clientId = `vsmqtt_e2e_unsubscribe_${Date.now()}`
+      const mqttView = await openview({ clientId })
 
       const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
       const topicInput = await findPublishTopicInput(mqttView)
@@ -199,6 +200,12 @@ describe("Webviews", function () {
       log("Subscribing to topic")
       await subscribeTopicInput.sendKeys(TOPIC)
       await subscribeTopicInput.sendKeys(Key.ENTER)
+
+      await waitFor(async () => {
+        const response = await fetch(`http://localhost:${STATUS_PORT}/subscriptions?clientId=${clientId}`)
+        const status = (await response.json()) as { topics: string[] }
+        return status.topics.includes(TOPIC) ? true : undefined
+      })
 
       log("Positive control: publishing while subscribed")
       await topicInput.sendKeys(TOPIC)
@@ -226,7 +233,7 @@ describe("Webviews", function () {
 
       log("Verifying broker unsubscribe")
       await waitFor(async () => {
-        const response = await fetch("http://localhost:1884/subscriptions?clientId=vsmqtt_e2e_test")
+        const response = await fetch(`http://localhost:${STATUS_PORT}/subscriptions?clientId=${clientId}`)
         const status = (await response.json()) as { topics: string[] }
         return !status.topics.includes(TOPIC) ? true : undefined
       })
@@ -252,8 +259,6 @@ describe("Webviews", function () {
 
       expect(subscriptionElements).to.length(0)
       expect(messageListItems).to.length(0)
-
-      await mqttView.switchBack()
 
       await mqttView.switchBack()
     })

@@ -6,14 +6,23 @@ export async function waitFor<T>(
   intervalMs = 100
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs
+  let lastError: unknown
 
   while (Date.now() < deadline) {
-    const result = await condition()
-    if (result) {
-      return result
+    try {
+      const result = await condition()
+      if (result) {
+        return result
+      }
+    } catch (error) {
+      lastError = error
     }
     await sleep(intervalMs)
   }
 
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`)
+  const errorSuffix =
+    lastError === undefined
+      ? ""
+      : `; last error: ${lastError instanceof Error ? lastError.message : String(lastError)}`
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for condition${errorSuffix}`)
 }
