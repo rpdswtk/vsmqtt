@@ -1,7 +1,13 @@
 import { expect } from "chai"
 import { By, EditorView, InputBox, Key, WebView, Workbench } from "vscode-extension-tester"
 import { log } from "./utils/logging.js"
-import sleep from "./utils/sleep.js"
+import {
+  findPayloadInput,
+  findPublishButton,
+  findPublishTopicInput,
+  findSubscribeTopicInput,
+} from "./utils/page.js"
+import { waitFor } from "./utils/waitFor.js"
 import { closeWorkSpace, createSettingsWithProfile, initWorkspace, openWorkSpace } from "./utils/workspace.js"
 
 describe("Webviews", function () {
@@ -19,13 +25,29 @@ describe("Webviews", function () {
     log("Selecting broker profile")
     await input.selectQuickPick(0)
 
-    log("Opening mqtt webview")
-    const webview = await new EditorView().openEditor("VSMQTT")
-    await webview.wait(10000)
-    const mqttView = new WebView()
-    await mqttView.switchToFrame()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        log(`Opening mqtt webview (attempt ${attempt + 1})`)
+        const webview = await new EditorView().openEditor("VSMQTT")
+        await webview.wait(15000)
+        const mqttView = new WebView()
+        await mqttView.switchToFrame()
+        await waitFor(async () => {
+          const status = await mqttView.findWebElement(By.className("status"))
+          return (await status.getText()) === "ONLINE" ? mqttView : undefined
+        }, 10000)
+        return mqttView
+      } catch (error) {
+        log(`Webview open attempt ${attempt + 1} failed: ${String(error)}`)
+        try {
+          await new WebView().switchBack()
+        } catch {
+          // ignore
+        }
+      }
+    }
 
-    return mqttView
+    throw new Error("Could not open the MQTT webview")
   }
 
   this.beforeEach(async function () {
@@ -34,6 +56,15 @@ describe("Webviews", function () {
   })
 
   this.afterEach(async function () {
+    const retryInfo = this.currentTest as (Mocha.Test & { currentRetry(): number }) | undefined
+    if (retryInfo && retryInfo.currentRetry() > 0) {
+      log(`Passed on retry ${retryInfo.currentRetry()}: ${retryInfo.title}`)
+    }
+    try {
+      await new WebView().switchBack()
+    } catch {
+      // The test may already have switched back or the workbench may be reloading.
+    }
     await closeWorkSpace(this.currentTest)
     log(`Finished test cleanup for: ${this.currentTest?.title || "unknown"}`)
   })
@@ -60,7 +91,7 @@ describe("Webviews", function () {
 
     it("Subscribes to topic", async function () {
       const mqttView = await openview()
-      const subscribeTopicInput = await mqttView.findWebElement(By.id("subscribe-topic-input"))
+      const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
 
       await subscribeTopicInput.sendKeys(TOPIC)
       await subscribeTopicInput.sendKeys(Key.ENTER)
@@ -77,10 +108,10 @@ describe("Webviews", function () {
     it("Sends and receives message", async function () {
       const mqttView = await openview()
 
-      const subscribeTopicInput = await mqttView.findWebElement(By.id("subscribe-topic-input"))
-      const topicInput = await mqttView.findWebElement(By.id("publish-topic-input"))
-      const payloadInput = await mqttView.findWebElement(By.id("payload-input"))
-      const publishButton = await mqttView.findWebElement(By.id("publish-button"))
+      const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
+      const topicInput = await findPublishTopicInput(mqttView)
+      const payloadInput = await findPayloadInput(mqttView)
+      const publishButton = await findPublishButton(mqttView)
 
       log("Subscribing to topic")
       await subscribeTopicInput.sendKeys(TOPIC)
@@ -91,9 +122,11 @@ describe("Webviews", function () {
       await payloadInput.sendKeys("hello")
       await publishButton.click()
 
-      await sleep(500)
-
       log("Verifying received message")
+      await waitFor(async () => {
+        const element = await mqttView.findWebElement(By.css(".list-item .msg-cnt"))
+        return (await element.getAttribute("innerText")) === "1" ? element : undefined
+      })
       const subscriptionElementMessageCount = await mqttView.findWebElement(By.css(".list-item .msg-cnt"))
       const subscriptionElementTopic = await mqttView.findWebElement(By.css(".list-item .topic"))
       const messageListItem = await mqttView.findWebElement(By.css(".message-list .list-item"))
@@ -116,10 +149,10 @@ describe("Webviews", function () {
     it("Displays message details", async function () {
       const mqttView = await openview()
 
-      const subscribeTopicInput = await mqttView.findWebElement(By.id("subscribe-topic-input"))
-      const topicInput = await mqttView.findWebElement(By.id("publish-topic-input"))
-      const payloadInput = await mqttView.findWebElement(By.id("payload-input"))
-      const publishButton = await mqttView.findWebElement(By.id("publish-button"))
+      const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
+      const topicInput = await findPublishTopicInput(mqttView)
+      const payloadInput = await findPayloadInput(mqttView)
+      const publishButton = await findPublishButton(mqttView)
 
       log("Subscribing to topic")
       await subscribeTopicInput.sendKeys(TOPIC)
@@ -130,16 +163,15 @@ describe("Webviews", function () {
       await payloadInput.sendKeys("hello")
       await publishButton.click()
 
-      await sleep(500)
       log("Opening message details")
-      const listItem = await mqttView.findWebElement(By.css(".message-list .list-item"))
+      const listItem = await waitFor(async () => mqttView.findWebElement(By.css(".message-list .list-item")))
 
       await listItem.click()
 
-      await sleep(500)
-
       log("Verifying message details")
-      const messageOverview = await mqttView.findWebElement(By.className("message-details"))
+      const messageOverview = await waitFor(async () =>
+        mqttView.findWebElement(By.className("message-details"))
+      )
 
       const topic = await messageOverview.findElement(By.className("topic")).getAttribute("innerText")
       expect(topic).to.equal(TOPIC)
@@ -159,16 +191,26 @@ describe("Webviews", function () {
     it("Unsubscribe works", async function () {
       const mqttView = await openview()
 
-      const subscribeTopicInput = await mqttView.findWebElement(By.id("subscribe-topic-input"))
-      const topicInput = await mqttView.findWebElement(By.id("publish-topic-input"))
-      const payloadInput = await mqttView.findWebElement(By.id("payload-input"))
-      const publishButton = await mqttView.findWebElement(By.id("publish-button"))
+      const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
+      const topicInput = await findPublishTopicInput(mqttView)
+      const payloadInput = await findPayloadInput(mqttView)
+      const publishButton = await findPublishButton(mqttView)
 
       log("Subscribing to topic")
       await subscribeTopicInput.sendKeys(TOPIC)
       await subscribeTopicInput.sendKeys(Key.ENTER)
 
-      await sleep(500)
+      log("Positive control: publishing while subscribed")
+      await topicInput.sendKeys(TOPIC)
+      await payloadInput.sendKeys("subscribed")
+      await publishButton.click()
+      await waitFor(async () => {
+        const items = await mqttView.findWebElements(By.css(".message-list .list-item"))
+        return items.length > 0 ? true : undefined
+      })
+
+      const clearButton = await mqttView.findWebElement(By.css(".clear-button"))
+      await clearButton.click()
 
       log("Unsubscribing from topic")
       const unsubscribeButton = await mqttView.findWebElement(
@@ -177,16 +219,31 @@ describe("Webviews", function () {
 
       await unsubscribeButton.click()
 
-      await sleep(500)
+      await waitFor(async () => {
+        const subscriptions = await mqttView.findWebElements(By.css("#subscription-list-section .list-item"))
+        return subscriptions.length === 0 ? true : undefined
+      })
+
+      log("Verifying broker unsubscribe")
+      await waitFor(async () => {
+        const response = await fetch("http://localhost:1884/subscriptions?clientId=vsmqtt_e2e_test")
+        const status = (await response.json()) as { topics: string[] }
+        return !status.topics.includes(TOPIC) ? true : undefined
+      })
 
       log("Publishing message")
-      await topicInput.sendKeys(TOPIC)
+      await payloadInput.sendKeys(Key.chord(Key.CONTROL, "a"))
+      await payloadInput.sendKeys(Key.BACK_SPACE)
       await payloadInput.sendKeys("hello")
       await publishButton.click()
 
-      await mqttView.switchBack()
-
       log("Verifying no messages received")
+      let emptyChecks = 0
+      await waitFor(async () => {
+        const messageListItems = await mqttView.findWebElements(By.css(".message-list .list-item"))
+        emptyChecks = messageListItems.length === 0 ? emptyChecks + 1 : 0
+        return emptyChecks >= 3 ? true : undefined
+      })
       const subscriptionElements = await mqttView.findWebElements(
         By.css("#subscription-list-section .list-item")
       )
@@ -195,6 +252,8 @@ describe("Webviews", function () {
 
       expect(subscriptionElements).to.length(0)
       expect(messageListItems).to.length(0)
+
+      await mqttView.switchBack()
 
       await mqttView.switchBack()
     })

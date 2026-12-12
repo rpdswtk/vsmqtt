@@ -17,8 +17,22 @@ import sleep from "./sleep.js"
 
 const TEST_PROJECT_FOLDER_PREFIX = "testProject"
 
+const waitForWorkbench = async (): Promise<void> => {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await VSBrowser.instance.waitForWorkbench(30_000)
+      return
+    } catch (error) {
+      lastError = error
+      await sleep(1000)
+    }
+  }
+  throw lastError
+}
+
 export const initWorkspace = async (dirname: string): Promise<string> => {
-  await VSBrowser.instance.waitForWorkbench()
+  await waitForWorkbench()
   await sleep(500)
   log("Initializing workspace")
   const folder = TEST_PROJECT_FOLDER_PREFIX + randomBytes(4).toString("hex")
@@ -38,12 +52,14 @@ export const initWorkspace = async (dirname: string): Promise<string> => {
 
 export const createSettingsWithProfile = async (
   projectPath: string,
-  propertyOverrides = {}
+  propertyOverrides = {},
+  settingsOverrides = {}
 ): Promise<void> => {
   log("Creating settings.json")
 
   const settings = {
     "vsmqtt.brokerProfiles": [{ ...BROKER_PROFILE, ...propertyOverrides }],
+    ...settingsOverrides,
   }
 
   await new Workbench().executeCommand("Create: New File...")
@@ -78,14 +94,14 @@ export const closeWorkSpace = async (currentTest?: Mocha.Test): Promise<void> =>
       // No modal, continue normally
     }
 
-    await VSBrowser.instance.waitForWorkbench()
+    await waitForWorkbench()
     await new Workbench().executeCommand("close workspace")
     log("Workspace closed")
   }
 }
 
 export const openWorkSpace = async (projectPath: string): Promise<void> => {
-  await VSBrowser.instance.waitForWorkbench()
+  await waitForWorkbench()
   await sleep(1500)
 
   // Dismiss any lingering quickinput overlay from the previous test
@@ -108,16 +124,8 @@ export const openWorkSpace = async (projectPath: string): Promise<void> => {
   await safeCloseAllEditors()
 
   log("Opening project folder: " + projectPath)
-
-  const prompt = await new Workbench().openCommandPrompt()
-
-  const input = await InputBox.create(15000)
-
-  await prompt.setText(">workbench.action.files.openFolder")
-  await prompt.confirm()
-
-  await input.setText(projectPath)
-  await input.confirm()
+  await VSBrowser.instance.openResources(projectPath)
+  await waitForWorkbench()
   log("Project folder opened")
 }
 
