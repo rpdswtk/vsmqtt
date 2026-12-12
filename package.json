@@ -293,7 +293,7 @@
     "test": "node cmd/runTests.js",
     "test:ci": "npm run lint:all && npm run test",
     "test-compile": "tsc -p ./src/tests --skipLibCheck",
-    "pretest": "npm run test-compile && npm run build:webview && npm run lint && npm run start-broker",
+    "pretest": "npm run test-compile && npm run build:webview && npm run start-broker",
     "posttest": "npm run stop-broker",
     "start-broker": "pm2 start cmd/broker.js -f",
     "stop-broker": "pm2 delete broker",

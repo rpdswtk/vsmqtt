@@ -4,9 +4,56 @@ import { createServer } from "node:net"
 import { WebSocketServer, createWebSocketStream } from "ws"
 const PORT = 1883
 const WEBSOCKET_PORT = 8083
+const STATUS_PORT = 1884
+
+const subscriptionsByClient = new Map()
+const connectedClientIds = new Set()
+
+const trackSubscriptions = (aedes) => {
+  aedes.on("clientReady", (client) => {
+    if (client) connectedClientIds.add(client.id)
+  })
+
+  aedes.on("clientDisconnect", (client) => {
+    if (!client) return
+    connectedClientIds.delete(client.id)
+    subscriptionsByClient.delete(client.id)
+  })
+
+  aedes.on("subscribe", (subscriptions, client) => {
+    if (!client) return
+    const topics = subscriptionsByClient.get(client.id) || new Set()
+    subscriptions.forEach((subscription) => topics.add(subscription.topic))
+    subscriptionsByClient.set(client.id, topics)
+  })
+
+  aedes.on("unsubscribe", (subscriptions, client) => {
+    if (!client) return
+    const topics = subscriptionsByClient.get(client.id) || new Set()
+    subscriptions.forEach((topic) => topics.delete(topic))
+    subscriptionsByClient.set(client.id, topics)
+  })
+}
+
+const startStatusServer = () => {
+  createHttpServer((request, response) => {
+    const url = new URL(request.url || "/", `http://localhost:${STATUS_PORT}`)
+    if (url.pathname !== "/subscriptions") {
+      response.statusCode = 404
+      response.end()
+      return
+    }
+
+    const clientId = url.searchParams.get("clientId")
+    const topics = clientId ? Array.from(subscriptionsByClient.get(clientId) || []) : []
+    response.setHeader("content-type", "application/json")
+    response.end(JSON.stringify({ clientId, topics, connectedClientIds: Array.from(connectedClientIds) }))
+  }).listen(STATUS_PORT)
+}
 
 const startBroker = async () => {
   const aedes = await Aedes.createBroker()
+  trackSubscriptions(aedes)
   const server = createServer(aedes.handle)
 
   server.listen(PORT, function () {
@@ -39,3 +86,4 @@ const startWebsocketBroker = async () => {
 
 startBroker()
 startWebsocketBroker()
+startStatusServer()

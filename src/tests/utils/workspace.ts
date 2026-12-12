@@ -1,25 +1,29 @@
 import { randomBytes } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
-import {
-  EditorView,
-  InputBox,
-  Key,
-  ModalDialog,
-  NotificationsCenter,
-  TextEditor,
-  VSBrowser,
-  Workbench,
-} from "vscode-extension-tester"
+import { Key, ModalDialog, NotificationsCenter, VSBrowser, Workbench } from "vscode-extension-tester"
 import { BROKER_PROFILE } from "./constants.js"
 import { log } from "./logging.js"
 import sleep from "./sleep.js"
 
 const TEST_PROJECT_FOLDER_PREFIX = "testProject"
 
+const waitForWorkbench = async (): Promise<void> => {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await VSBrowser.instance.waitForWorkbench(30_000)
+      return
+    } catch (error) {
+      lastError = error
+      await sleep(1000)
+    }
+  }
+  throw lastError
+}
+
 export const initWorkspace = async (dirname: string): Promise<string> => {
-  await VSBrowser.instance.waitForWorkbench()
-  await sleep(500)
+  await waitForWorkbench()
   log("Initializing workspace")
   const folder = TEST_PROJECT_FOLDER_PREFIX + randomBytes(4).toString("hex")
   const projectPath = path.join(dirname, folder)
@@ -31,67 +35,92 @@ export const initWorkspace = async (dirname: string): Promise<string> => {
   }
 
   log("Folder created")
+  await createSettingsWithProfile(projectPath)
   await openWorkSpace(projectPath)
-  await sleep(5000)
   return projectPath
 }
 
 export const createSettingsWithProfile = async (
   projectPath: string,
-  propertyOverrides = {}
+  propertyOverrides = {},
+  settingsOverrides = {}
 ): Promise<void> => {
   log("Creating settings.json")
 
   const settings = {
     "vsmqtt.brokerProfiles": [{ ...BROKER_PROFILE, ...propertyOverrides }],
+    ...settingsOverrides,
   }
 
-  await new Workbench().executeCommand("Create: New File...")
-  const input = await InputBox.create(100000)
-  await input.selectQuickPick("Text File")
-
-  const editor = await new EditorView()
-
-  const textEditor = (await editor.openEditor("Untitled-1")) as TextEditor
-
-  await textEditor.setText(JSON.stringify(settings))
-
-  await textEditor.save()
-
-  await input.setText(path.join(projectPath, ".vscode/settings.json"))
-  await input.confirm()
-
-  await input.confirm()
-
-  await sleep(500) // let VS Code dismiss the overlay
+  const vscodeDirectory = path.join(projectPath, ".vscode")
+  fs.mkdirSync(vscodeDirectory, { recursive: true })
+  fs.writeFileSync(path.join(vscodeDirectory, "settings.json"), JSON.stringify(settings, null, 2))
   log("Settings file created")
+}
+
+export const getUserSettingsPath = (): string =>
+  path.join(process.cwd(), "test-resources", "settings", "User", "settings.json")
+
+export const createUserSettingsWithProfile = async (
+  propertyOverrides = {},
+  settingsOverrides = {}
+): Promise<void> => {
+  const settingsPath = getUserSettingsPath()
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+
+  let existing: Record<string, unknown> = {}
+  if (fs.existsSync(settingsPath)) {
+    existing = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as Record<string, unknown>
+  }
+
+  fs.writeFileSync(
+    settingsPath,
+    JSON.stringify(
+      {
+        ...existing,
+        "vsmqtt.brokerProfiles": [{ ...BROKER_PROFILE, ...propertyOverrides }],
+        ...settingsOverrides,
+      },
+      null,
+      2
+    )
+  )
+}
+
+export const resetUserSettings = async (): Promise<void> => {
+  const settingsPath = getUserSettingsPath()
+  if (!fs.existsSync(settingsPath)) {
+    return
+  }
+
+  const existing = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as Record<string, unknown>
+  delete existing["vsmqtt.brokerProfiles"]
+  existing["vsmqtt.profileStorageTarget"] = "workspace"
+  fs.writeFileSync(settingsPath, JSON.stringify(existing, null, 2))
 }
 
 export const closeWorkSpace = async (currentTest?: Mocha.Test): Promise<void> => {
   if (currentTest?.state === "passed" || currentTest?.state === "failed") {
     try {
       const dialog = new ModalDialog()
-      await dialog.wait(2000)
+      await dialog.wait(100)
       await VSBrowser.instance.driver.actions().sendKeys(Key.ESCAPE).perform()
-      await sleep(300)
     } catch (e) {
       // No modal, continue normally
     }
 
-    await VSBrowser.instance.waitForWorkbench()
+    await waitForWorkbench()
     await new Workbench().executeCommand("close workspace")
     log("Workspace closed")
   }
 }
 
 export const openWorkSpace = async (projectPath: string): Promise<void> => {
-  await VSBrowser.instance.waitForWorkbench()
-  await sleep(1500)
+  await waitForWorkbench()
 
   // Dismiss any lingering quickinput overlay from the previous test
   try {
     await VSBrowser.instance.driver.actions().sendKeys(Key.ESCAPE).perform()
-    await sleep(300)
   } catch (e) {
     // ignore
   }
@@ -100,7 +129,6 @@ export const openWorkSpace = async (projectPath: string): Promise<void> => {
     const center = new NotificationsCenter()
     await center.clearAllNotifications()
     await center.close()
-    await sleep(300)
   } catch (e) {
     // No notifications, continue
   }
@@ -108,16 +136,8 @@ export const openWorkSpace = async (projectPath: string): Promise<void> => {
   await safeCloseAllEditors()
 
   log("Opening project folder: " + projectPath)
-
-  const prompt = await new Workbench().openCommandPrompt()
-
-  const input = await InputBox.create(15000)
-
-  await prompt.setText(">workbench.action.files.openFolder")
-  await prompt.confirm()
-
-  await input.setText(projectPath)
-  await input.confirm()
+  await VSBrowser.instance.openResources(projectPath)
+  await waitForWorkbench()
   log("Project folder opened")
 }
 
