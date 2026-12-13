@@ -11,6 +11,7 @@ import {
   createUserSettingsWithProfile,
   initWorkspace,
   resetUserSettings,
+  applyRetries,
 } from "./utils/workspace.js"
 
 describe("Commands", function () {
@@ -32,7 +33,7 @@ describe("Commands", function () {
   })
 
   describe("Add broker profile", function () {
-    this.retries(2)
+    applyRetries(this, 2)
 
     it("saves profile to settings.json", async function () {
       await new Workbench().executeCommand("add broker profile")
@@ -90,7 +91,7 @@ describe("Commands", function () {
   })
 
   describe("Remove broker profile", function () {
-    this.retries(3)
+    applyRetries(this, 3)
 
     it("removes profile from settings.json", async function () {
       await createSettingsWithProfile(projectPath)
@@ -133,7 +134,7 @@ describe("Commands", function () {
   })
 
   describe("Edit broker profile", function () {
-    this.retries(3)
+    applyRetries(this, 3)
 
     it("opens workspace settings.json", async function () {
       log("Editing broker profile")
@@ -188,7 +189,7 @@ describe("Commands", function () {
   })
 
   describe("Connect to mqtt broker", function () {
-    this.retries(2)
+    applyRetries(this, 2)
 
     it("connects to broker", async function () {
       log("Refreshing broker profile list")
