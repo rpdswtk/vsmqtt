@@ -298,7 +298,7 @@
     "start-broker": "pm2 start cmd/broker.js -f",
     "stop-broker": "pm2 delete broker",
     "package": "webpack --mode production --devtool hidden-source-map",
-    "clean": "rimraf -- ./dist ./webview-ui/build ./out && rimraf --glob *.vsix"
+    "clean": "rimraf -- ./dist ./webview-ui/build ./out ./logs && rimraf --glob *.vsix"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
@@ -322,7 +322,7 @@
     "rimraf": "^6.1.4",
     "ts-loader": "^9.6.2",
     "typescript": "^6.0.3",
-    "vscode-extension-tester": "^8.30.0",
+    "vscode-extension-tester": "^8.32.0",
     "webpack": "^5.113.0",
     "webpack-cli": "^7.2.3"
   },
