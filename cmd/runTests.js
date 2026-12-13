@@ -2,6 +2,13 @@ const { spawn } = require("child_process")
 const path = require("path")
 const fs = require("fs")
 
+const testArgs = process.argv.slice(2)
+if (testArgs.length > 0 && (testArgs.length !== 2 || testArgs[0] !== "--grep" || !testArgs[1])) {
+  console.error('Usage: npm run test -- [--grep "<test title or regex>"]')
+  process.exit(1)
+}
+const testGrep = testArgs[1]
+
 async function runTests() {
   console.log("Starting Test Runner...")
   const cwd = process.cwd()
@@ -14,9 +21,15 @@ async function runTests() {
   const logFile = path.join(cwd, "logs/test-output.log")
   console.log(`Logging output to: ${logFile}`)
 
-  return new Promise((_, __) => {
-    // const patchPath = path.resolve(__dirname, "patchDriver.js")
+  for (const file of [
+    logFile,
+    path.join(cwd, "test-resources/test.log"),
+    path.join(cwd, "test-resources/chromedriver.log"),
+  ]) {
+    fs.rmSync(file, { force: true })
+  }
 
+  return new Promise((_, __) => {
     const cmd =
       "npx extest setup-and-run out/tests/*.js -m src/tests/.mocharc.js --storage test-resources --extensions_dir out/tests --code_version max --code_settings src/tests/code-settings.json"
 
@@ -25,7 +38,7 @@ async function runTests() {
       stdio: ["inherit", "pipe", "pipe"],
       env: {
         ...process.env,
-        // NODE_OPTIONS: `--require ${patchPath}`,
+        ...(testGrep ? { VSMQTT_TEST_GREP: testGrep } : {}),
       },
     })
 
