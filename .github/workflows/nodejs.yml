@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p artifacts
           cp test-resources/chromedriver.log artifacts/
+          cp test-resources/test.log artifacts/
           cp logs/test-output.log artifacts/
           if [ -d test-resources/screenshots ]; then cp test-resources/screenshots/**/* artifacts/; fi
 
