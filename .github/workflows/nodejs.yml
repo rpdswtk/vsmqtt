@@ -10,17 +10,37 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   TEST_VERBOSE: ${{ vars.TEST_VERBOSE }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Install Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: 22.x.x
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            webview-ui/package-lock.json
+      - run: npm run ci:all
+      - run: npm run lint:all
+
   build-and-test:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -29,10 +49,44 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version: 22.x.x
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            webview-ui/package-lock.json
       - run: npm run ci:all
-      - run: xvfb-run -a npm run test:ci
+      - name: Read ExTester version
+        id: extest-version
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('vscode-extension-tester/package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Cache VS Code and ChromeDriver (Linux)
         if: runner.os == 'Linux'
-      - run: npm run test:ci
+        uses: actions/cache@v4
+        with:
+          path: |
+            test-resources/VSCode-linux-x64
+            test-resources/chromedriver-linux64
+          key: ${{ runner.os }}-extest-${{ steps.extest-version.outputs.version }}
+      - name: Cache VS Code and ChromeDriver (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: |
+            test-resources/Visual Studio Code.app
+            test-resources/chromedriver-mac-*
+          key: ${{ runner.os }}-extest-${{ steps.extest-version.outputs.version }}
+      - name: Cache VS Code and ChromeDriver (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            test-resources/VSCode-win32-x64-archive
+            test-resources/chromedriver-win64
+          key: ${{ runner.os }}-extest-${{ steps.extest-version.outputs.version }}
+      - run: xvfb-run -a npm run test
+        if: runner.os == 'Linux'
+      - run: npm run test
         if: runner.os != 'Linux'
 
       - name: Prepare artifacts
