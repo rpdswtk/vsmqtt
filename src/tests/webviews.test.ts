@@ -1,6 +1,6 @@
 import { expect } from "chai"
 import { randomBytes } from "node:crypto"
-import { By, EditorView, InputBox, Key, WebView, Workbench } from "vscode-extension-tester"
+import { By, EditorView, Key, WebView } from "vscode-extension-tester"
 import { STATUS_PORT } from "./utils/constants.js"
 import { log } from "./utils/logging.js"
 import {
@@ -12,25 +12,20 @@ import {
 import { waitFor } from "./utils/waitFor.js"
 import {
   applyRetries,
-  closeWorkSpace,
   createSettingsWithProfile,
-  initWorkspace,
+  getProjectPath,
+  selectBrokerProfileFromQuickPick,
 } from "./utils/workspace.js"
 
 describe("Webviews", function () {
   applyRetries(this, 2)
-  let projectPath: string
   const createTestTopic = (): string => `testTopic_${randomBytes(4).toString("hex")}`
 
   const openview = async (propertyOverrides = {}) => {
-    const profile = await createSettingsWithProfile(projectPath, propertyOverrides)
+    const profile = await createSettingsWithProfile(getProjectPath(), propertyOverrides)
 
     log("Connecting to mqtt broker")
-    await new Workbench().executeCommand("Connect to mqtt broker")
-    const input = await InputBox.create()
-
-    log("Selecting broker profile")
-    await input.selectQuickPick(0)
+    await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -56,25 +51,6 @@ describe("Webviews", function () {
 
     throw new Error("Could not open the MQTT webview")
   }
-
-  this.beforeEach(async function () {
-    log(`Starting test setup for: ${this.currentTest?.title || "unknown"}`)
-    projectPath = await initWorkspace(__dirname)
-  })
-
-  this.afterEach(async function () {
-    const retryInfo = this.currentTest as (Mocha.Test & { currentRetry(): number }) | undefined
-    if (retryInfo && retryInfo.currentRetry() > 0) {
-      log(`Passed on retry ${retryInfo.currentRetry()}: ${retryInfo.title}`)
-    }
-    try {
-      await new WebView().switchBack()
-    } catch {
-      // The test may already have switched back or the workbench may be reloading.
-    }
-    await closeWorkSpace(this.currentTest)
-    log(`Finished test cleanup for: ${this.currentTest?.title || "unknown"}`)
-  })
 
   it("Renders each section", async function () {
     const { mqttView } = await openview()

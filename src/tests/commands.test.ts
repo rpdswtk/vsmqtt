@@ -6,36 +6,21 @@ import { BROKER_PROFILE, WEBSOCKET_PORT } from "./utils/constants.js"
 import { log } from "./utils/logging.js"
 import { waitFor } from "./utils/waitFor.js"
 import {
-  closeWorkSpace,
-  createSettingsWithProfile,
-  createUserSettingsWithProfile,
-  initWorkspace,
-  resetUserSettings,
   applyRetries,
+  createSettingsWithProfile,
+  createTestProfileName,
+  createUserSettingsWithProfile,
+  getProjectPath,
+  openBrokerProfileSettings,
+  selectBrokerProfileFromQuickPick,
 } from "./utils/workspace.js"
 
 describe("Commands", function () {
-  let projectPath: string
-
-  this.beforeEach(async function () {
-    log(`Starting test setup for: ${this.currentTest?.title || "unknown"}`)
-    projectPath = await initWorkspace(__dirname)
-  })
-
-  this.afterEach(async function () {
-    const retryInfo = this.currentTest as (Mocha.Test & { currentRetry(): number }) | undefined
-    if (retryInfo && retryInfo.currentRetry() > 0) {
-      log(`Passed on retry ${retryInfo.currentRetry()}: ${retryInfo.title}`)
-    }
-    await resetUserSettings()
-    await closeWorkSpace(this.currentTest)
-    log(`Finished test cleanup for: ${this.currentTest?.title || "unknown"}`)
-  })
-
   describe("Add broker profile", function () {
     applyRetries(this, 2)
 
     it("saves profile to settings.json", async function () {
+      const profileName = createTestProfileName()
       await new Workbench().executeCommand("add broker profile")
 
       let input = await waitFor(async () => {
@@ -47,7 +32,7 @@ describe("Commands", function () {
           return undefined
         }
       }, 10000)
-      await input.setText(BROKER_PROFILE.name)
+      await input.setText(profileName)
       await input.confirm()
       input = await waitFor(async () => {
         try {
@@ -73,17 +58,17 @@ describe("Commands", function () {
       await input.confirm()
 
       const savedProfile = await waitFor(async () => {
-        const settingsPath = path.join(projectPath, ".vscode/settings.json")
+        const settingsPath = path.join(getProjectPath(), ".vscode/settings.json")
         if (!fs.existsSync(settingsPath)) {
           return undefined
         }
         const settings = JSON.parse(fs.readFileSync(settingsPath).toString())
         return settings["vsmqtt.brokerProfiles"]?.find(
-          (profile: { name: string }) => profile.name === BROKER_PROFILE.name
+          (profile: { name: string }) => profile.name === profileName
         )
       }, 10000)
 
-      expect(savedProfile.name).to.equal(BROKER_PROFILE.name)
+      expect(savedProfile.name).to.equal(profileName)
       expect(savedProfile.host).to.equal(BROKER_PROFILE.host)
       expect(savedProfile.port).to.equal(BROKER_PROFILE.port)
       log(`Finished test: ${this.test?.title || "unknown"}`)
@@ -94,15 +79,10 @@ describe("Commands", function () {
     applyRetries(this, 3)
 
     it("removes profile from settings.json", async function () {
-      await createSettingsWithProfile(projectPath)
+      const profile = await createSettingsWithProfile(getProjectPath())
 
       log("Removing broker profile")
-      await new Workbench().executeCommand("remove broker profile")
-      const input = await InputBox.create()
-      await input.wait()
-
-      log("Selecting broker profile to remove")
-      await input.selectQuickPick(0)
+      await selectBrokerProfileFromQuickPick("remove broker profile", profile.name)
 
       log("Confirming removal")
       const dialog = new ModalDialog()
@@ -112,7 +92,7 @@ describe("Commands", function () {
 
       log("Verifying settings file")
       const settings = await waitFor(async () => {
-        const settingsPath = path.join(projectPath, ".vscode/settings.json")
+        const settingsPath = path.join(getProjectPath(), ".vscode/settings.json")
         if (!fs.existsSync(settingsPath)) {
           return undefined
         }
@@ -120,14 +100,14 @@ describe("Commands", function () {
           "vsmqtt.brokerProfiles": Array<{ name: string }>
         }
         const stillPresent = parsed["vsmqtt.brokerProfiles"].some(
-          (profile) => profile.name === BROKER_PROFILE.name
+          (savedProfile) => savedProfile.name === profile.name
         )
         return stillPresent ? undefined : parsed
       }, 10000)
 
       expect(
         settings["vsmqtt.brokerProfiles"].some(
-          (profile: { name: string }) => profile.name === BROKER_PROFILE.name
+          (savedProfile: { name: string }) => savedProfile.name === profile.name
         )
       ).to.equal(false)
     })
@@ -137,53 +117,31 @@ describe("Commands", function () {
     applyRetries(this, 3)
 
     it("opens workspace settings.json", async function () {
+      const profile = await createSettingsWithProfile(getProjectPath(), {
+        name: createTestProfileName("workspace_profile"),
+      })
+
       log("Editing broker profile")
-      await createSettingsWithProfile(projectPath, { name: "workspace_profile" })
+      const { title, settings } = await openBrokerProfileSettings(profile.name)
 
-      await new Workbench().executeCommand("Edit broker profile")
-
-      try {
-        const input = await InputBox.create(1000)
-        const message = await input.getMessage()
-        if (/open settings \(json\)/i.test(message)) {
-          await input.confirm()
-        } else {
-          await input.cancel()
-        }
-      } catch {
-        log("No quick input detected")
-      }
-
-      const settingsFile = await new EditorView().openEditor("settings.json")
-      expect(await settingsFile.getTitle()).to.equal("settings.json")
-      const settingsText = await settingsFile.getText()
-      const settings = JSON.parse(settingsText)
-      expect(settings["vsmqtt.brokerProfiles"][0].name).to.equal("workspace_profile")
+      expect(title).to.equal("settings.json")
+      expect(settings["vsmqtt.brokerProfiles"]?.[0]?.name).to.equal(profile.name)
     })
 
     it("opens user settings.json", async function () {
-      await createSettingsWithProfile(projectPath, { name: "workspace_profile" })
-      await createUserSettingsWithProfile({ name: "user_profile" }, { "vsmqtt.profileStorageTarget": "user" })
+      await createSettingsWithProfile(getProjectPath(), {
+        name: createTestProfileName("workspace_profile"),
+      })
+      const userProfile = await createUserSettingsWithProfile(
+        { name: createTestProfileName("user_profile") },
+        { "vsmqtt.profileStorageTarget": "user" }
+      )
 
-      await new Workbench().executeCommand("Edit broker profile")
+      log("Editing broker profile")
+      const { title, settings } = await openBrokerProfileSettings(userProfile.name)
 
-      try {
-        const input = await InputBox.create(1000)
-        const message = await input.getMessage()
-        if (/open settings \(json\)/i.test(message)) {
-          await input.confirm()
-        } else {
-          await input.cancel()
-        }
-      } catch {
-        log("No quick input detected")
-      }
-
-      const settingsFile = await new EditorView().openEditor("settings.json")
-      expect(await settingsFile.getTitle()).to.equal("settings.json")
-      const settingsText = await settingsFile.getText()
-      const settings = JSON.parse(settingsText)
-      expect(settings["vsmqtt.brokerProfiles"][0].name).to.equal("user_profile")
+      expect(title).to.equal("settings.json")
+      expect(settings["vsmqtt.brokerProfiles"]?.[0]?.name).to.equal(userProfile.name)
       expect(settings["vsmqtt.profileStorageTarget"]).to.equal("user")
     })
   })
@@ -195,12 +153,10 @@ describe("Commands", function () {
       log("Refreshing broker profile list")
       await new Workbench().executeCommand("VSMQTT: Refresh broker profile list")
 
-      await createSettingsWithProfile(projectPath)
+      const profile = await createSettingsWithProfile(getProjectPath())
 
       log("Connecting to mqtt broker")
-      await new Workbench().executeCommand("Connect to mqtt broker")
-      const input = await InputBox.create()
-      await input.selectQuickPick(0)
+      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
 
       log("Opening mqtt webview")
       const webview = await new EditorView().openEditor("VSMQTT")
@@ -216,12 +172,11 @@ describe("Commands", function () {
     })
 
     it("prompts for password", async function () {
-      await createSettingsWithProfile(projectPath, { promptCredentials: true })
+      const profile = await createSettingsWithProfile(getProjectPath(), { promptCredentials: true })
 
       log("Connecting to mqtt broker with prompted credentials")
-      await new Workbench().executeCommand("Connect to mqtt broker")
+      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
       const input = await InputBox.create()
-      await input.selectQuickPick(0)
 
       log("Waiting for username prompt")
       await waitFor(async () => {
@@ -241,7 +196,7 @@ describe("Commands", function () {
     })
 
     it("connects to broker using websocket", async function () {
-      await createSettingsWithProfile(projectPath, {
+      const profile = await createSettingsWithProfile(getProjectPath(), {
         host: "ws://localhost",
         port: WEBSOCKET_PORT,
         protocol: "ws",
@@ -249,9 +204,7 @@ describe("Commands", function () {
       })
 
       log("Connecting to mqtt broker over websocket")
-      await new Workbench().executeCommand("Connect to mqtt broker")
-      const input = await InputBox.create()
-      await input.selectQuickPick(0)
+      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
 
       log("Opening mqtt webview")
       const webview = await new EditorView().openEditor("VSMQTT")

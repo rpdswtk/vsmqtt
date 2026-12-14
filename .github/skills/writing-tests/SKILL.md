@@ -30,7 +30,7 @@ After all tests have been added or modified, run the entire suite:
 npm run test
 ```
 
-Do this to verify the tests work together and that cleanup is working across the suite—not just for the individually selected test. The tests use `beforeEach`/`afterEach` hooks to initialize and close workspaces and reset state; preserve and verify that cleanup when changing test setup. For the full CI checks, use `npm run test:ci`.
+Do this to verify the tests work together and that cleanup is working across the suite—not just for the individually selected test. Workspace hooks live in `src/tests/setup.ts`: one shared workspace is opened in the root `before`, reset in the root `beforeEach`, and cleaned up in the root `afterEach`. Set `E2E_FRESH_WORKSPACE=1` to use the older fresh-workspace-per-test behaviour. For the full CI checks, use `npm run test:ci`.
 
 ## Debugging tests
 
