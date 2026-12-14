@@ -1,5 +1,6 @@
 import { expect } from "chai"
-import { By, EditorView, InputBox, Key, WebView, Workbench } from "vscode-extension-tester"
+import { randomBytes } from "node:crypto"
+import { By, EditorView, Key, WebView } from "vscode-extension-tester"
 import { STATUS_PORT } from "./utils/constants.js"
 import { log } from "./utils/logging.js"
 import {
@@ -9,21 +10,22 @@ import {
   findSubscribeTopicInput,
 } from "./utils/page.js"
 import { waitFor } from "./utils/waitFor.js"
-import { closeWorkSpace, createSettingsWithProfile, initWorkspace } from "./utils/workspace.js"
+import {
+  applyRetries,
+  createSettingsWithProfile,
+  getProjectPath,
+  selectBrokerProfileFromQuickPick,
+} from "./utils/workspace.js"
 
 describe("Webviews", function () {
-  this.retries(2)
-  let projectPath: string
+  applyRetries(this, 2)
+  const createTestTopic = (): string => `testTopic_${randomBytes(4).toString("hex")}`
 
   const openview = async (propertyOverrides = {}) => {
-    await createSettingsWithProfile(projectPath, propertyOverrides)
+    const profile = await createSettingsWithProfile(getProjectPath(), propertyOverrides)
 
     log("Connecting to mqtt broker")
-    await new Workbench().executeCommand("Connect to mqtt broker")
-    const input = await InputBox.create()
-
-    log("Selecting broker profile")
-    await input.selectQuickPick(0)
+    await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -36,7 +38,7 @@ describe("Webviews", function () {
           const status = await mqttView.findWebElement(By.className("status"))
           return (await status.getText()) === "ONLINE" ? mqttView : undefined
         }, 10000)
-        return mqttView
+        return { mqttView, profile }
       } catch (error) {
         log(`Webview open attempt ${attempt + 1} failed: ${String(error)}`)
         try {
@@ -50,27 +52,8 @@ describe("Webviews", function () {
     throw new Error("Could not open the MQTT webview")
   }
 
-  this.beforeEach(async function () {
-    log(`Starting test setup for: ${this.currentTest?.title || "unknown"}`)
-    projectPath = await initWorkspace(__dirname)
-  })
-
-  this.afterEach(async function () {
-    const retryInfo = this.currentTest as (Mocha.Test & { currentRetry(): number }) | undefined
-    if (retryInfo && retryInfo.currentRetry() > 0) {
-      log(`Passed on retry ${retryInfo.currentRetry()}: ${retryInfo.title}`)
-    }
-    try {
-      await new WebView().switchBack()
-    } catch {
-      // The test may already have switched back or the workbench may be reloading.
-    }
-    await closeWorkSpace(this.currentTest)
-    log(`Finished test cleanup for: ${this.currentTest?.title || "unknown"}`)
-  })
-
   it("Renders each section", async function () {
-    const mqttView = await openview()
+    const { mqttView } = await openview()
 
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     expect(await mqttView.findWebElement(By.className("status"))).to.exist
@@ -87,10 +70,9 @@ describe("Webviews", function () {
   })
 
   describe("Publish and Subscribe", function () {
-    const TOPIC = "testTopic"
-
     it("Subscribes to topic", async function () {
-      const mqttView = await openview()
+      const TOPIC = createTestTopic()
+      const { mqttView } = await openview()
       const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
 
       await subscribeTopicInput.sendKeys(TOPIC)
@@ -106,7 +88,8 @@ describe("Webviews", function () {
     })
 
     it("Sends and receives message", async function () {
-      const mqttView = await openview()
+      const TOPIC = createTestTopic()
+      const { mqttView } = await openview()
 
       const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
       const topicInput = await findPublishTopicInput(mqttView)
@@ -147,7 +130,8 @@ describe("Webviews", function () {
     })
 
     it("Displays message details", async function () {
-      const mqttView = await openview()
+      const TOPIC = createTestTopic()
+      const { mqttView } = await openview()
 
       const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
       const topicInput = await findPublishTopicInput(mqttView)
@@ -189,8 +173,9 @@ describe("Webviews", function () {
     })
 
     it("Unsubscribe works", async function () {
-      const clientId = `vsmqtt_e2e_unsubscribe_${Date.now()}`
-      const mqttView = await openview({ clientId })
+      const TOPIC = createTestTopic()
+      const { mqttView, profile } = await openview()
+      const clientId = profile.clientId
 
       const subscribeTopicInput = await findSubscribeTopicInput(mqttView)
       const topicInput = await findPublishTopicInput(mqttView)
