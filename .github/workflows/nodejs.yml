@@ -38,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # Avoid the constrained arm64 hosted macOS pool; use the Intel runner.
+        os: [macos-15-intel, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
@@ -75,7 +76,7 @@ jobs:
           path: |
             test-resources/Visual Studio Code.app
             test-resources/chromedriver-mac-*
-          key: ${{ runner.os }}-extest-${{ steps.extest-version.outputs.version }}
+          key: ${{ runner.os }}-${{ runner.arch }}-extest-${{ steps.extest-version.outputs.version }}
       - name: Cache VS Code and ChromeDriver (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@v4
