@@ -76,8 +76,45 @@ Use the captured candidate records as the verification source; do not repeat `gh
 
 Start from the checked-out `main` branch. For each verified candidate, fetch its PR ref with `git fetch origin "pull/<number>/head:refs/remotes/origin/dependabot-<number>"`, substituting only a validated integer. Before treating a missing merge base as a branch-history problem, check `git rev-parse --is-shallow-repository`. If it returns `true`, fetch complete history for `main` and that PR ref using `git fetch --unshallow origin main "pull/<number>/head:refs/remotes/origin/dependabot-<number>"`, again substituting only the validated integer. Run this fetch sequentially, confirm the repository is no longer shallow, then retry `git merge-base main origin/dependabot-<number>`. If the full-history fetch fails or there is still no merge base, do not attempt a manual rebase, graft, or unrelated-history merge; call `report_incomplete` with the PR number and concise diagnostic, and do not create a combined PR. Inspect changed paths against the verified merge base with `git diff --name-status main...origin/dependabot-<number>` (three dots, not two); a two-dot comparison includes unrelated differences between branch tips and can falsely show files removed from the PR branch. Do not merge changes outside the allowed project files. Apply patch, minor, and major updates in that order, using a no-fast-forward merge for each included PR.
 
-Run Git operations strictly sequentially: never start another fetch, merge, checkout, or commit until the previous Git command has completed and any merge conflict is fully resolved or aborted. Do not run concurrent shell tools for repository mutations. If multiple PRs update the same package or lockfile, resolve and commit one PR before starting the next. Avoid printing full lockfiles or large diffs; inspect only relevant manifest entries and concise error output. Before including an update, check that its peer dependency requirements are compatible with the combined manifests. In particular, do not combine TypeScript 7 with `@typescript-eslint` versions whose peer requirement excludes TypeScript 7; exclude the incompatible TypeScript update and record why. Do not use `--legacy-peer-deps` or `--force` to conceal incompatible peer dependencies. For lockfile conflicts, retain the current lockfile, keep only compatible applicable manifest changes, and regenerate that project's lockfile with normal `npm install --package-lock-only`. If regeneration fails or compatibility is uncertain, abort that merge, revert/exclude the update, and continue only from a clean Git state. For duplicate package updates, keep the highest compatible requested version and record the superseded PR. Keep `mqtt` and `mqtt-packet` compatible. Whenever an included update changes the root `@types/vscode` dependency, update the root `package.json` `engines.vscode` range to `^` followed by the same version (for example, `@types/vscode` `1.135.0` requires `"vscode": "^1.135.0"`). Apply this in the same combined change and do not leave `@types/vscode` newer than the declared VS Code engine. Never change the extension version or close original Dependabot PRs.
+Run Git operations strictly sequentially: never start another fetch, merge, checkout, or commit until the previous Git command has completed and any merge conflict is fully resolved or aborted. Do not run concurrent shell tools for repository mutations. If multiple PRs update the same package or lockfile, resolve and commit one PR before starting the next. Avoid printing full lockfiles or large diffs; inspect only relevant manifest entries and concise error output. Before including an update, check that its peer dependency requirements are compatible with the combined manifests. In particular, do not combine TypeScript 7 with `@typescript-eslint` versions whose peer requirement excludes TypeScript 7; exclude the incompatible TypeScript update and record why. Do not use `--legacy-peer-deps` or `--force` to conceal incompatible peer dependencies. For lockfile conflicts, retain the current lockfile, keep only compatible applicable manifest changes, and regenerate that project's lockfile with normal `npm install --package-lock-only`. If regeneration fails or compatibility is uncertain, abort that merge, revert/exclude the update, and continue only from a clean Git state. For duplicate package updates, keep the highest compatible requested version and record the superseded PR. Keep `mqtt` and `mqtt-packet` compatible. If the root `@types/vscode` dependency changes, update root `package.json` `engines.vscode` to the caret range for exactly the same version (for example, `@types/vscode` `^1.150.0` requires `engines.vscode` `"^1.150.0"`). The validation gate below performs and asserts this update; do not proceed with tests or PR creation while the ranges differ. Never change the extension version or close original Dependabot PRs.
 
-Run the repository checks on the exact combined changes after all dependency updates have been applied: `npm run ci:all`, `NODE_EXTRA_CA_CERTS=/run/awf-lib/trust/ca-certificates.crt xvfb-run -a npm run test:ci`, and `npm run package`. These checks are mandatory compatibility tests for every included dependency update; run them even if dependency installation and lockfile generation succeed. Do not rely on checks run before the updates or on a partial test run. Set `NODE_EXTRA_CA_CERTS` only on the test command running inside the agent environment; the staged CA bundle path is not available to the outer workflow runner. Ensure `npm run stop-broker` runs after the test command even if it fails (its error may be ignored if the broker was not started). If a check fails, identify the responsible update before changing code. Make only minimal, related fixes in the allowed source/config paths; never weaken or skip tests or lint rules. Try at most three fixes per dependency, then revert and exclude that update and document why. If any required check still fails, do not create a pull request; call `report_incomplete` with the failing check and reason.
+Before PR creation, run the following single, foreground shell command on the final combined tree. It aligns `engines.vscode` to the updated root `@types/vscode` range and verifies the invariant before running any checks. Do not run checks in the background, split them across concurrent commands, or ignore a check's exit status. Only call `create_pull_request` after this command exits 0; on any nonzero status, do not create a PR and call `report_incomplete` with the failing check and concise error.
+
+```bash
+set -euo pipefail
+node <<'NODE'
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const base = JSON.parse(execFileSync("git", ["show", "main:package.json"], { encoding: "utf8" }));
+const current = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const getTypes = (pkg) => pkg.devDependencies?.["@types/vscode"] ?? pkg.dependencies?.["@types/vscode"];
+const versionSpec = getTypes(current);
+const match = typeof versionSpec === "string" && /^[~^]?(\d+\.\d+\.\d+)$/.exec(versionSpec);
+if (!match) throw new Error(`Unsupported root @types/vscode version range: ${versionSpec}`);
+if (getTypes(base) !== versionSpec) {
+  current.engines ??= {};
+  current.engines.vscode = `^${match[1]}`;
+  fs.writeFileSync("package.json", `${JSON.stringify(current, null, 2)}\n`);
+}
+const expected = `^${match[1]}`;
+if (current.engines?.vscode !== expected) {
+  throw new Error(`engines.vscode must be ${expected} to match @types/vscode ${versionSpec}; found ${current.engines?.vscode}`);
+}
+console.log(`Manifest compatibility verified: @types/vscode ${versionSpec}, engines.vscode ${expected}`);
+NODE
+npm run ci:all
+set +e
+NODE_EXTRA_CA_CERTS=/run/awf-lib/trust/ca-certificates.crt xvfb-run -a npm run test:ci
+test_status=$?
+npm run stop-broker || true
+set -e
+npm run package
+if [ "$test_status" -ne 0 ]; then
+  echo "npm run test:ci failed with exit code $test_status" >&2
+  exit "$test_status"
+fi
+```
+
+These checks are mandatory compatibility tests for every included dependency update; run them even if dependency installation and lockfile generation succeed. The test command's exit status must be preserved; `npm run stop-broker` may ignore its own error if the broker was not started. Do not rely on checks run before the updates or on partial test runs. Set `NODE_EXTRA_CA_CERTS` only on the test command running inside the agent environment; the staged CA bundle path is not available to the outer workflow runner. If a check fails, identify the responsible update before changing code. Make only minimal, related fixes in the allowed source/config paths; never weaken or skip tests or lint rules. Try at most three fixes per dependency, then revert and exclude that update and document why. If any required check still fails, do not create a pull request; call `report_incomplete` with the failing check and reason.
 
 If checks pass and there are changes, create exactly one pull request through the configured safe output. Title it `Combined dependency updates (YYYY-MM-DD)`. Include the source PRs, packages and version changes, superseded or excluded updates with reasons, required code changes, and the check results in the body. Leave the original Dependabot PRs open. Never push a branch directly, merge the resulting pull request, or enable auto-merge. Call `noop` if the verified PRs contain no applicable changes.
