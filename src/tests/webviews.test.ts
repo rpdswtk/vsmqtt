@@ -2,6 +2,7 @@ import { expect } from "chai"
 import { randomBytes } from "node:crypto"
 import { By, EditorView, Key, WebView } from "vscode-extension-tester"
 import { STATUS_PORT } from "./utils/constants.js"
+import { VSMQTT_COMMANDS } from "./utils/commands.js"
 import { log } from "./utils/logging.js"
 import {
   findPayloadInput,
@@ -25,7 +26,7 @@ describe("Webviews", function () {
     const profile = await createSettingsWithProfile(getProjectPath(), propertyOverrides)
 
     log("Connecting to mqtt broker")
-    await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
+    await selectBrokerProfileFromQuickPick(VSMQTT_COMMANDS.connectToBroker, profile.name)
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {

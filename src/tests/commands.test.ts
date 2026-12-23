@@ -1,9 +1,11 @@
 import { expect } from "chai"
 import * as fs from "node:fs"
 import * as path from "path"
-import { By, EditorView, InputBox, ModalDialog, VSBrowser, WebView, Workbench } from "vscode-extension-tester"
+import { By, EditorView, InputBox, ModalDialog, VSBrowser, WebView } from "vscode-extension-tester"
 import { BROKER_PROFILE, WEBSOCKET_PORT } from "./utils/constants.js"
+import { VSMQTT_COMMANDS } from "./utils/commands.js"
 import { log } from "./utils/logging.js"
+import { executeCommandBounded } from "./utils/quickPick.js"
 import { waitFor } from "./utils/waitFor.js"
 import {
   applyRetries,
@@ -21,7 +23,7 @@ describe("Commands", function () {
 
     it("saves profile to settings.json", async function () {
       const profileName = createTestProfileName()
-      await new Workbench().executeCommand("add broker profile")
+      await executeCommandBounded(VSMQTT_COMMANDS.addBrokerProfile)
 
       let input = await waitFor(async () => {
         try {
@@ -82,7 +84,7 @@ describe("Commands", function () {
       const profile = await createSettingsWithProfile(getProjectPath())
 
       log("Removing broker profile")
-      await selectBrokerProfileFromQuickPick("remove broker profile", profile.name)
+      await selectBrokerProfileFromQuickPick(VSMQTT_COMMANDS.removeBrokerProfile, profile.name)
 
       log("Confirming removal")
       const dialog = new ModalDialog()
@@ -151,12 +153,12 @@ describe("Commands", function () {
 
     it("connects to broker", async function () {
       log("Refreshing broker profile list")
-      await new Workbench().executeCommand("VSMQTT: Refresh broker profile list")
+      await executeCommandBounded(VSMQTT_COMMANDS.refreshBrokerProfiles)
 
       const profile = await createSettingsWithProfile(getProjectPath())
 
       log("Connecting to mqtt broker")
-      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
+      await selectBrokerProfileFromQuickPick(VSMQTT_COMMANDS.connectToBroker, profile.name)
 
       log("Opening mqtt webview")
       const webview = await new EditorView().openEditor("VSMQTT")
@@ -175,7 +177,7 @@ describe("Commands", function () {
       const profile = await createSettingsWithProfile(getProjectPath(), { promptCredentials: true })
 
       log("Connecting to mqtt broker with prompted credentials")
-      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
+      await selectBrokerProfileFromQuickPick(VSMQTT_COMMANDS.connectToBroker, profile.name)
       const input = await InputBox.create()
 
       log("Waiting for username prompt")
@@ -204,7 +206,7 @@ describe("Commands", function () {
       })
 
       log("Connecting to mqtt broker over websocket")
-      await selectBrokerProfileFromQuickPick("Connect to mqtt broker", profile.name)
+      await selectBrokerProfileFromQuickPick(VSMQTT_COMMANDS.connectToBroker, profile.name)
 
       log("Opening mqtt webview")
       const webview = await new EditorView().openEditor("VSMQTT")
