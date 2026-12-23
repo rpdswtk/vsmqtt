@@ -110,3 +110,11 @@ VSMQTT versions.
 ### Added
 - Message list arrow key navigation
 - Auto-format JSON, XML, YAML, CSV, INI and Base64 payloads
+
+## [1.9.0] - 2026-12-23
+### Changed
+- Fixed webview layout
+- Fixed macOS webview initialization race
+
+### Added
+- Smooth auto-scroll
