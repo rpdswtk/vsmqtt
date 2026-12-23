@@ -95,4 +95,10 @@ export default class ExtensionHostBridge {
       type: ExtensionMessages.reloadBrokerConfig,
     })
   }
+
+  public static webviewReady(): void {
+    vscode.postMessage({
+      type: ExtensionMessages.webviewReady,
+    })
+  }
 }

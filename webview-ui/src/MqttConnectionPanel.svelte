@@ -12,6 +12,7 @@
   import SubscriptionList from "./SubscriptionList.svelte"
   import type { SubscriptionItem } from "./types"
   import { ColorManager } from "./utilities/ColorManager"
+  import ExtensionHostBridge from "./utilities/extensionBridge"
   import {
     brokerConfig,
     isConnected,
@@ -75,6 +76,8 @@
         }
       }
     })
+
+    ExtensionHostBridge.webviewReady()
   })
 
   messages.subscribe((m) => {

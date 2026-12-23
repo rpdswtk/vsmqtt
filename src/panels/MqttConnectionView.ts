@@ -20,6 +20,7 @@ export class MqttConnectionView {
   private _disposables: vscode.Disposable[] = []
   private _mqttClient?: MqttClient
   private _loadingNotificationCancellationToken: vscode.CancellationTokenSource | undefined
+  private _isConnected = false
 
   private static _openViews: Map<string, MqttConnectionView> = new Map<string, MqttConnectionView>()
   private _messageCount: number
@@ -63,18 +64,6 @@ export class MqttConnectionView {
       brokerConfig.name,
       new MqttConnectionView(panel, extensionUri, brokerConfig)
     )
-
-    panel.webview.postMessage({
-      type: ExtensionMessages.themeInformationChange,
-      value: { themeKind: vscode.window.activeColorTheme.kind },
-    })
-
-    panel.webview.postMessage({
-      type: ExtensionMessages.brokerConfigChanged,
-      value: {
-        brokerConfig,
-      },
-    })
   }
 
   public static kill(brokerConfig: MqttBrokerConfig): void {
@@ -110,6 +99,10 @@ export class MqttConnectionView {
 
     this._panel.webview.onDidReceiveMessage(async (data) => {
       switch (data.type) {
+        case ExtensionMessages.webviewReady: {
+          this._sendInitialState()
+          break
+        }
         case ExtensionMessages.publish: {
           if (!data.value) {
             return
@@ -262,6 +255,25 @@ export class MqttConnectionView {
     this._panel.webview.html = this._getHtmlForWebview(webview)
   }
 
+  private _sendInitialState() {
+    this._panel.webview.postMessage({
+      type: ExtensionMessages.themeInformationChange,
+      value: { themeKind: vscode.window.activeColorTheme.kind },
+    })
+
+    this._panel.webview.postMessage({
+      type: ExtensionMessages.brokerConfigChanged,
+      value: {
+        brokerConfig: this._brokerConfig,
+      },
+    })
+
+    this._panel.webview.postMessage({
+      type: ExtensionMessages.onMqttConnectionChange,
+      value: { connected: this._isConnected },
+    })
+  }
+
   private _reloadBrokerConfig() {
     const profiles = BrokerProfileManager.loadBrokerProfiles()
     const profile = profiles?.find((p) => p.name === this._brokerConfig.name)
@@ -312,6 +324,7 @@ export class MqttConnectionView {
 
     this._mqttClient.on("connect", () => {
       this._loadingNotificationCancellationToken?.cancel()
+      this._isConnected = true
 
       this._panel?.webview.postMessage({
         type: ExtensionMessages.onMqttConnectionChange,
@@ -319,6 +332,7 @@ export class MqttConnectionView {
       })
 
       this._mqttClient?.once("error", () => {
+        this._isConnected = false
         this._panel?.webview.postMessage({
           type: ExtensionMessages.onMqttConnectionChange,
           value: { connected: false },

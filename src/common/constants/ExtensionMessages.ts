@@ -1,4 +1,5 @@
 enum ExtensionMessages {
+  webviewReady = "webviewReady",
   brokerConfigChanged = "brokerConfigChanged",
   openMessage = "openMessage",
   clearRetainedTopic = "clearRetainedTopic",
