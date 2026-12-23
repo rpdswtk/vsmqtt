@@ -11,12 +11,28 @@ import {
   Workbench,
 } from "vscode-extension-tester"
 import { BROKER_PROFILE } from "./constants.js"
+import {
+  resolveVsmqttCommandLabel,
+  VSMQTT_COMMANDS,
+  type VsmqttCommandKey,
+  type VsmqttCommandLabel,
+} from "./commands.js"
 import { log, timed } from "./logging.js"
+import {
+  cancelQuickInputBounded,
+  executeCommandBounded,
+  findQuickPickBounded,
+  formatQuickPickLabels,
+  getQuickPickLabels,
+} from "./quickPick.js"
 import sleep from "./sleep.js"
 import { waitFor } from "./waitFor.js"
 
 const TEST_PROJECT_FOLDER_PREFIX = "testProject"
 const QUICK_PICK_PROFILE_TIMEOUT = 15000
+const QUICK_PICK_PROFILE_CREATE_TIMEOUT = 5000
+const QUICK_PICK_PROFILE_LOOKUP_TIMEOUT = 4000
+const QUICK_PICK_PROFILE_RETRY_DELAY = 250
 const SETTINGS_PROPAGATION_TIMEOUT = 15000
 
 let projectPath: string | undefined
@@ -299,49 +315,73 @@ const dismissOptionalSettingsQuickInput = async (): Promise<void> => {
   }
 }
 
+const sleepUntilNextRetry = async (deadline: number): Promise<boolean> => {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) {
+    return false
+  }
+  await sleep(Math.min(QUICK_PICK_PROFILE_RETRY_DELAY, remaining))
+  return Date.now() < deadline
+}
+
 export const selectBrokerProfileFromQuickPick = async (
-  command: string,
-  profileName: string
+  command: VsmqttCommandKey | VsmqttCommandLabel,
+  profileName: string,
+  timeoutMs = QUICK_PICK_PROFILE_TIMEOUT
 ): Promise<void> => {
-  const deadline = Date.now() + QUICK_PICK_PROFILE_TIMEOUT
+  const commandLabel = resolveVsmqttCommandLabel(command)
+  const deadline = Date.now() + timeoutMs
   let lastError: unknown
 
   while (Date.now() < deadline) {
-    await new Workbench().executeCommand(command)
+    try {
+      await executeCommandBounded(commandLabel, deadline - Date.now())
+    } catch (error) {
+      lastError = error
+      log(`Retrying "${commandLabel}" after command error: ${String(error)}`)
+      await cancelQuickInputBounded(undefined)
+      if (!(await sleepUntilNextRetry(deadline))) {
+        break
+      }
+      continue
+    }
+
     let input: InputBox | undefined
     try {
-      input = await InputBox.create(5000)
-      const item = await input.findQuickPick(profileName)
+      const createTimeout = Math.min(QUICK_PICK_PROFILE_CREATE_TIMEOUT, deadline - Date.now())
+      if (createTimeout <= 0) {
+        break
+      }
+      input = await InputBox.create(createTimeout)
+
+      const lookupTimeout = Math.max(0, Math.min(QUICK_PICK_PROFILE_LOOKUP_TIMEOUT, deadline - Date.now()))
+      const item = await findQuickPickBounded(input, profileName, lookupTimeout)
       if (item) {
         log(`Selecting broker profile from quick pick: ${profileName}`)
         await item.select()
         return
       }
-      log(`Broker profile "${profileName}" not listed yet, retrying "${command}"`)
-      await input.cancel()
+
+      const visibleLabels = await getQuickPickLabels(input)
+      log(
+        `Broker profile "${profileName}" not listed after "${commandLabel}" ` +
+          `(visible: ${formatQuickPickLabels(visibleLabels)}), retrying`
+      )
     } catch (error) {
       lastError = error
-      log(`Retrying "${command}" after quick pick error: ${String(error)}`)
-      if (input) {
-        try {
-          await input.cancel()
-        } catch (_cancelError) {
-          // The quick pick may already be closed.
-        }
-      }
-      try {
-        // The quick pick may have appeared just after the wait timed out.
-        await VSBrowser.instance.driver.actions().sendKeys(Key.ESCAPE).perform()
-      } catch (_escapeError) {
-        // ignore
-      }
+      log(`Retrying "${commandLabel}" after quick pick error: ${String(error)}`)
     }
-    await sleep(250)
+
+    await cancelQuickInputBounded(input)
+
+    if (!(await sleepUntilNextRetry(deadline))) {
+      break
+    }
   }
 
   const errorSuffix = lastError === undefined ? "" : `; last error: ${String(lastError)}`
   throw new Error(
-    `Timed out after ${QUICK_PICK_PROFILE_TIMEOUT}ms waiting for "${profileName}" in the "${command}" quick pick${errorSuffix}`
+    `Timed out after ${timeoutMs}ms waiting for "${profileName}" in the "${commandLabel}" quick pick${errorSuffix}`
   )
 }
 
@@ -353,7 +393,11 @@ export const openBrokerProfileSettings = async (
 
   while (Date.now() < deadline) {
     try {
-      await new Workbench().executeCommand("Edit broker profile")
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        break
+      }
+      await executeCommandBounded(VSMQTT_COMMANDS.editBrokerProfile, remaining)
       await dismissOptionalSettingsQuickInput()
 
       const settingsFile = await new EditorView().openEditor("settings.json")
